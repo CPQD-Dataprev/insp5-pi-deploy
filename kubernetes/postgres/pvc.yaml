@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-pvc
+  namespace: primeira-infancia
+  labels:
+    app: postgres
+    app.kubernetes.io/part-of: observatorio-pi
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 50Gi
+  storageClassName: standard   # Ajuste para o StorageClass do seu cluster

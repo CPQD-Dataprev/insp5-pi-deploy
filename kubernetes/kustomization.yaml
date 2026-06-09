@@ -1,0 +1,32 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: primeira-infancia
+
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  # Nota: secrets.yaml NÃO está incluído aqui — aplique manualmente
+  # kubectl apply -f kubernetes/secrets.yaml
+  - postgres/pvc.yaml
+  - postgres/statefulset.yaml
+  - postgres/service.yaml
+  - redis/deployment.yaml
+  - redis/service.yaml
+  - mcp-postgres/deployment.yaml
+  - mcp-postgres/service.yaml
+  - app/deployment.yaml
+  - app/service.yaml
+  - app/hpa.yaml
+  - frontend-new/deployment.yaml
+  - frontend-new/service.yaml
+  - frontend-new/hpa.yaml
+  - ingress.yaml
+
+images:
+  - name: container-register.cpqd.com.br/insp5/pi-app
+    newTag: latest
+  - name: container-register.cpqd.com.br/insp5/pi-frontend-new
+    newTag: latest
+  - name: container-register.cpqd.com.br/insp5/pi-mcp-postgres
+    newTag: latest

@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend-new-service
+  namespace: primeira-infancia
+  labels:
+    app: pi-frontend-new
+    app.kubernetes.io/part-of: observatorio-pi
+spec:
+  selector:
+    app: pi-frontend-new
+  ports:
+    - port: 3002
+      targetPort: 3002
+  type: ClusterIP

@@ -1,0 +1,137 @@
+version: '3.8'
+
+# =============================================================
+# Observatório da Primeira Infância — Overlay de Alta Disponibilidade
+#
+# USO:
+#   docker compose -f docker-compose.yml -f docker-compose.ha.yml up -d
+#
+# O que este overlay faz:
+#   - Escala app e frontend para 3 réplicas cada
+#   - Adiciona nginx como load balancer (porta 80/443)
+#   - Configura Redis com AOF + RDB (durabilidade máxima)
+#   - Adiciona restart policies robustas e resource limits
+#
+# REQUISITO: Docker Swarm ou Kubernetes para múltiplas réplicas
+# Em modo compose simples, as réplicas ficam no mesmo host.
+# Para HA real entre hosts, use: docker swarm init + docker stack deploy
+# =============================================================
+
+x-app-deploy: &app-deploy
+  restart_policy:
+    condition: on-failure
+    delay: 5s
+    max_attempts: 3
+    window: 120s
+  resources:
+    limits:
+      cpus: '2.0'
+      memory: 1G
+    reservations:
+      cpus: '0.5'
+      memory: 512M
+
+services:
+
+  # ── PostgreSQL com streaming replication ──────────────────
+  # Em produção HA use: pg_basebackup + hot standby ou Patroni
+  # Este compose usa um único nó com configurações otimizadas
+  postgres:
+    command: >
+      postgres
+      -c max_connections=200
+      -c shared_buffers=512MB
+      -c effective_cache_size=2GB
+      -c maintenance_work_mem=128MB
+      -c checkpoint_completion_target=0.9
+      -c wal_level=replica
+      -c archive_mode=on
+      -c archive_command='test ! -f /var/lib/postgresql/data/wal_archive/%f && cp %p /var/lib/postgresql/data/wal_archive/%f'
+      -c max_wal_senders=3
+      -c wal_keep_size=1GB
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - postgres_wal_archive:/var/lib/postgresql/data/wal_archive
+      - ./db/migrations:/db/migrations:ro
+    deploy:
+      resources:
+        limits:
+          cpus: '4.0'
+          memory: 4G
+        reservations:
+          cpus: '1.0'
+          memory: 1G
+
+  # ── Redis com persistência máxima ─────────────────────────
+  redis:
+    command: >
+      redis-server
+      --appendonly yes
+      --appendfsync everysec
+      --save 900 1
+      --save 300 10
+      --save 60 10000
+      --requirepass ${REDIS_PASSWORD:-pi_redis_2026}
+      --maxmemory 1gb
+      --maxmemory-policy allkeys-lru
+      --bind 0.0.0.0
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 1.5G
+
+  # ── Backend: 3 réplicas ────────────────────────────────────
+  app:
+    container_name: ""           # remove nome fixo para permitir réplicas
+    ports: []                    # remove binding direto (nginx faz LB)
+    deploy:
+      replicas: 3
+      <<: *app-deploy
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-pi_redis_2026}
+
+  # ── Frontend: 3 réplicas ───────────────────────────────────
+  frontend-new:
+    container_name: ""
+    ports: []
+    deploy:
+      replicas: 3
+      <<: *app-deploy
+
+  # ── MCP: 2 réplicas ───────────────────────────────────────
+  mcp-postgres:
+    container_name: ""
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+        max_attempts: 3
+
+  # ── Nginx Load Balancer ────────────────────────────────────
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: pi_nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "3000:3000"
+      - "3002:3002"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - app
+      - frontend-new
+    networks:
+      - pi_network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
+volumes:
+  postgres_wal_archive:
+    name: pi_postgres_wal_archive

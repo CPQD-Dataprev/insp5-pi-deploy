@@ -1,0 +1,20 @@
+# Secrets reais — nunca commitar
+.env
+kubernetes/secrets.yaml
+nginx/ssl/*.key
+nginx/ssl/*.crt
+nginx/ssl/*.pem
+
+# Dumps e backups (upload via GitHub Release)
+*.dump
+*.tar.gz
+*.sql.gz
+backup/
+
+# Logs
+*.log
+restore.log
+
+# OS
+.DS_Store
+Thumbs.db

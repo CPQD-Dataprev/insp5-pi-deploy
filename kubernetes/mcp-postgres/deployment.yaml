@@ -1,0 +1,66 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pi-mcp-postgres
+  namespace: primeira-infancia
+  labels:
+    app: pi-mcp-postgres
+    app.kubernetes.io/part-of: observatorio-pi
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: pi-mcp-postgres
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: pi-mcp-postgres
+    spec:
+      containers:
+        - name: pi-mcp-postgres
+          image: container-register.cpqd.com.br/insp5/pi-mcp-postgres:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 3001
+          envFrom:
+            - configMapRef:
+                name: pi-config
+          env:
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: pi-secrets
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: pi-secrets
+                  key: POSTGRES_PASSWORD
+            - name: MCP_PORT
+              value: "3001"
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3001
+            initialDelaySeconds: 20
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3001
+            initialDelaySeconds: 10
+            periodSeconds: 10
+      imagePullSecrets:
+        - name: cpqd-registry-secret

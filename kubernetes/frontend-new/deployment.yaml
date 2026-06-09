@@ -1,0 +1,61 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pi-frontend-new
+  namespace: primeira-infancia
+  labels:
+    app: pi-frontend-new
+    app.kubernetes.io/part-of: observatorio-pi
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: pi-frontend-new
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: pi-frontend-new
+    spec:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app
+                      operator: In
+                      values: [pi-frontend-new]
+                topologyKey: kubernetes.io/hostname
+      containers:
+        - name: pi-frontend-new
+          image: container-register.cpqd.com.br/insp5/pi-frontend-new:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 3002
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 3002
+            initialDelaySeconds: 20
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 3002
+            initialDelaySeconds: 10
+            periodSeconds: 10
+      imagePullSecrets:
+        - name: cpqd-registry-secret

@@ -1,0 +1,49 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: pi-ingress
+  namespace: primeira-infancia
+  labels:
+    app.kubernetes.io/part-of: observatorio-pi
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+    # SSE (streaming) — desativar buffering para /api/converse
+    nginx.ingress.kubernetes.io/server-snippet: |
+      location /api/converse {
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 300s;
+        chunked_transfer_encoding on;
+      }
+    # TLS (ajuste conforme seu cluster)
+    # cert-manager.io/cluster-issuer: "letsencrypt-prod"
+spec:
+  ingressClassName: nginx
+  # tls:
+  #   - hosts:
+  #       - observatorio-pi.gov.br
+  #     secretName: pi-tls-secret
+  rules:
+    - host: observatorio-pi.gov.br      # Ajuste para o domínio real
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: app-service
+                port:
+                  number: 3000
+    - host: frontend.observatorio-pi.gov.br
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend-new-service
+                port:
+                  number: 3002

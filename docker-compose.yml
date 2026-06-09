@@ -1,0 +1,151 @@
+version: '3.8'
+
+# =============================================================
+# Observatório da Primeira Infância — Docker Compose (padrão)
+# Usa imagens pré-construídas do registry CPQD
+# Para HA: docker compose -f docker-compose.yml -f docker-compose.ha.yml up -d
+# =============================================================
+
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "50m"
+    max-file: "5"
+
+services:
+
+  # ── PostgreSQL 17 ──────────────────────────────────────────
+  postgres:
+    image: postgres:17-alpine
+    container_name: pi_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-primeira_infancia}
+      POSTGRES_USER: ${POSTGRES_USER:-pi_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./db/migrations:/db/migrations:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pi_user} -d ${POSTGRES_DB:-primeira_infancia}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - pi_network
+    logging: *default-logging
+
+  # ── Redis 7 ───────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: pi_redis
+    restart: unless-stopped
+    command: >
+      redis-server
+      --appendonly yes
+      --requirepass ${REDIS_PASSWORD:-pi_redis_2026}
+      --maxmemory 512mb
+      --maxmemory-policy allkeys-lru
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-pi_redis_2026}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - pi_network
+    logging: *default-logging
+
+  # ── Backend / API (Next.js 15) ─────────────────────────────
+  app:
+    image: ${REGISTRY:-container-register.cpqd.com.br/insp5}/pi-app:${IMAGE_TAG:-latest}
+    container_name: pi_app
+    restart: unless-stopped
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-primeira_infancia}
+      POSTGRES_USER: ${POSTGRES_USER:-pi_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-pi_redis_2026}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-pi_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-primeira_infancia}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      AWS_BEARER_TOKEN_BEDROCK: ${AWS_BEARER_TOKEN_BEDROCK:-}
+      BEDROCK_MODEL_ID: ${BEDROCK_MODEL_ID:-us.anthropic.claude-sonnet-4-6}
+      MCP_POSTGRES_URL: http://pi_mcp_postgres:3001
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: 1
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - pi_network
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/api/health', (res) => process.exit(res.statusCode === 200 ? 0 : 1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    logging: *default-logging
+
+  # ── MCP PostgreSQL (Chat IA) ───────────────────────────────
+  mcp-postgres:
+    image: ${REGISTRY:-container-register.cpqd.com.br/insp5}/pi-mcp-postgres:${IMAGE_TAG:-latest}
+    container_name: pi_mcp_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-primeira_infancia}
+      POSTGRES_USER: ${POSTGRES_USER:-pi_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      MCP_PORT: 3001
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - pi_network
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3001/health', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging: *default-logging
+
+  # ── Frontend Alternativo (React + Vite) ───────────────────
+  frontend-new:
+    image: ${REGISTRY:-container-register.cpqd.com.br/insp5}/pi-frontend-new:${IMAGE_TAG:-latest}
+    container_name: pi_frontend_new
+    restart: unless-stopped
+    ports:
+      - "3002:3002"
+    depends_on:
+      app:
+        condition: service_healthy
+    networks:
+      - pi_network
+    logging: *default-logging
+
+volumes:
+  postgres_data:
+    name: pi_postgres_data
+  redis_data:
+    name: pi_redis_data
+
+networks:
+  pi_network:
+    name: pi_network
+    driver: bridge

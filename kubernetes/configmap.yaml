@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pi-config
+  namespace: primeira-infancia
+  labels:
+    app.kubernetes.io/part-of: observatorio-pi
+data:
+  POSTGRES_DB: "primeira_infancia"
+  POSTGRES_HOST: "postgres-service"
+  POSTGRES_PORT: "5432"
+  REDIS_HOST: "redis-service"
+  REDIS_PORT: "6379"
+  MCP_POSTGRES_URL: "http://mcp-postgres-service:3001"
+  NODE_ENV: "production"
+  NEXT_TELEMETRY_DISABLED: "1"
+  AWS_REGION: "us-east-1"
+  BEDROCK_MODEL_ID: "us.anthropic.claude-sonnet-4-6"
+  REGISTRY: "container-register.cpqd.com.br/insp5"
+  IMAGE_TAG: "latest"
